@@ -1025,11 +1025,14 @@ export const useSettingsStore = create<SettingsState>()(
                 if (models?.length) recoveredVideoModel = models[0].id;
               }
 
+              const llmModels = validLLMProvider
+                ? newProvidersConfig[validLLMProvider as ProviderId]?.models ?? []
+                : [];
               const validLLMModel = validLLMProvider
-                ? validateModel(
-                    state.modelId,
-                    newProvidersConfig[validLLMProvider as ProviderId]?.models ?? [],
-                  )
+                ? validateModel(state.modelId, llmModels) ||
+                  // validateModel('', ...) returns '' — fallback to first model when modelId is empty
+                  llmModels[0]?.id ||
+                  ''
                 : '';
               const imageModels = validImageProvider
                 ? [
