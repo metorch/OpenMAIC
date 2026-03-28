@@ -771,6 +771,27 @@ export const useSettingsStore = create<SettingsState>()(
                 return merged.length > 0 ? merged : undefined;
               };
 
+              const mergeLLMModels = (
+                serverModels: string[] | undefined,
+                builtInModels: Array<{ id: string; name: string }> | undefined,
+                existingModels: Array<{ id: string; name: string }> | undefined,
+              ) => {
+                const builtIn = builtInModels || [];
+                const builtInIds = new Set(builtIn.map((model) => model.id));
+                const userOnly = (existingModels || []).filter((model) => !builtInIds.has(model.id));
+                const allowedBuiltIn = serverModels?.length
+                  ? builtIn.filter((model) => serverModels.includes(model.id))
+                  : builtIn;
+                const serverOnly = (serverModels || [])
+                  .filter((modelId) => !builtInIds.has(modelId))
+                  .map((modelId) => ({ id: modelId, name: modelId }));
+
+                return [...allowedBuiltIn, ...serverOnly, ...userOnly].filter(
+                  (model, index, models) =>
+                    models.findIndex((candidate) => candidate.id === model.id) === index,
+                );
+              };
+
               // Merge LLM providers
               const newProvidersConfig = { ...state.providersConfig };
               // First reset all server flags
@@ -790,16 +811,17 @@ export const useSettingsStore = create<SettingsState>()(
                 const key = pid as ProviderId;
                 if (newProvidersConfig[key]) {
                   const currentModels = newProvidersConfig[key].models;
-                  // When server specifies allowed models, filter the models list
-                  const filteredModels = info.models?.length
-                    ? currentModels.filter((m) => info.models!.includes(m.id))
-                    : currentModels;
+                  const mergedModels = mergeLLMModels(
+                    info.models,
+                    PROVIDERS[key]?.models,
+                    currentModels,
+                  );
                   newProvidersConfig[key] = {
                     ...newProvidersConfig[key],
                     isServerConfigured: true,
                     serverModels: info.models,
                     serverBaseUrl: info.baseUrl,
-                    models: filteredModels,
+                    models: mergedModels,
                   };
                 }
               }
