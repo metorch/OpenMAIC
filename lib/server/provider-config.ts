@@ -68,6 +68,7 @@ const ASR_ENV_MAP: Record<string, string> = {
 const PDF_ENV_MAP: Record<string, string> = {
   PDF_UNPDF: 'unpdf',
   PDF_MINERU: 'mineru',
+  PDF_OPENDATALOADER: 'opendataloader',
 };
 
 const IMAGE_ENV_MAP: Record<string, string> = {
@@ -175,6 +176,37 @@ function loadEnvSection(
   return result;
 }
 
+function loadPdfSection(
+  envMap: Record<string, string>,
+  yamlSection: Record<string, Partial<ServerProviderEntry>> | undefined,
+): Record<string, ServerProviderEntry> {
+  const result = loadEnvSection(envMap, yamlSection, { requiresBaseUrl: true });
+
+  if (yamlSection?.opendataloader) {
+    result.opendataloader = {
+      apiKey: yamlSection.opendataloader.apiKey || '',
+      baseUrl: yamlSection.opendataloader.baseUrl,
+      models: yamlSection.opendataloader.models,
+      proxy: yamlSection.opendataloader.proxy,
+    };
+  }
+
+  const envApiKey = process.env.PDF_OPENDATALOADER_API_KEY || undefined;
+  const envBaseUrl = process.env.PDF_OPENDATALOADER_BASE_URL || undefined;
+  const envEnabled =
+    process.env.PDF_OPENDATALOADER_ENABLED === '1' ||
+    process.env.PDF_OPENDATALOADER_ENABLED === 'true';
+  if (envApiKey || envBaseUrl || envEnabled) {
+    result.opendataloader = {
+      ...(result.opendataloader || { apiKey: '' }),
+      ...(envApiKey ? { apiKey: envApiKey } : {}),
+      ...(envBaseUrl ? { baseUrl: envBaseUrl } : {}),
+    };
+  }
+
+  return result;
+}
+
 // ---------------------------------------------------------------------------
 // Module-level cache (process singleton)
 // ---------------------------------------------------------------------------
@@ -189,7 +221,7 @@ function buildConfig(yamlData: YamlData): ServerConfig {
     providers: loadEnvSection(LLM_ENV_MAP, yamlData.providers),
     tts: loadEnvSection(TTS_ENV_MAP, yamlData.tts),
     asr: loadEnvSection(ASR_ENV_MAP, yamlData.asr),
-    pdf: loadEnvSection(PDF_ENV_MAP, yamlData.pdf, { requiresBaseUrl: true }),
+    pdf: loadPdfSection(PDF_ENV_MAP, yamlData.pdf),
     image: loadEnvSection(IMAGE_ENV_MAP, yamlData.image),
     video: loadEnvSection(VIDEO_ENV_MAP, yamlData.video),
     webSearch: loadEnvSection(WEB_SEARCH_ENV_MAP, yamlData['web-search']),
@@ -261,12 +293,13 @@ export function resolveProxy(providerId: string): string | undefined {
 // Public API — TTS
 // ---------------------------------------------------------------------------
 
-export function getServerTTSProviders(): Record<string, { baseUrl?: string }> {
+export function getServerTTSProviders(): Record<string, { baseUrl?: string; models?: string[] }> {
   const cfg = getConfig();
-  const result: Record<string, { baseUrl?: string }> = {};
+  const result: Record<string, { baseUrl?: string; models?: string[] }> = {};
   for (const [id, entry] of Object.entries(cfg.tts)) {
     result[id] = {};
     if (entry.baseUrl) result[id].baseUrl = entry.baseUrl;
+    if (entry.models && entry.models.length > 0) result[id].models = entry.models;
   }
   return result;
 }
@@ -333,11 +366,13 @@ export function resolvePDFBaseUrl(providerId: string, clientBaseUrl?: string): s
 // Public API — Image Generation
 // ---------------------------------------------------------------------------
 
-export function getServerImageProviders(): Record<string, Record<string, never>> {
+export function getServerImageProviders(): Record<string, { baseUrl?: string; models?: string[] }> {
   const cfg = getConfig();
-  const result: Record<string, Record<string, never>> = {};
-  for (const id of Object.keys(cfg.image)) {
+  const result: Record<string, { baseUrl?: string; models?: string[] }> = {};
+  for (const [id, entry] of Object.entries(cfg.image)) {
     result[id] = {};
+    if (entry.baseUrl) result[id].baseUrl = entry.baseUrl;
+    if (entry.models && entry.models.length > 0) result[id].models = entry.models;
   }
   return result;
 }
@@ -359,11 +394,13 @@ export function resolveImageBaseUrl(
 // Public API — Video Generation
 // ---------------------------------------------------------------------------
 
-export function getServerVideoProviders(): Record<string, Record<string, never>> {
+export function getServerVideoProviders(): Record<string, { baseUrl?: string; models?: string[] }> {
   const cfg = getConfig();
-  const result: Record<string, Record<string, never>> = {};
-  for (const id of Object.keys(cfg.video)) {
+  const result: Record<string, { baseUrl?: string; models?: string[] }> = {};
+  for (const [id, entry] of Object.entries(cfg.video)) {
     result[id] = {};
+    if (entry.baseUrl) result[id].baseUrl = entry.baseUrl;
+    if (entry.models && entry.models.length > 0) result[id].models = entry.models;
   }
   return result;
 }

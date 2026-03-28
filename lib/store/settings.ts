@@ -53,6 +53,7 @@ export interface SettingsState {
       enabled: boolean;
       isServerConfigured?: boolean;
       serverBaseUrl?: string;
+      customModels?: Array<{ id: string; name: string }>;
     }
   >;
 
@@ -284,6 +285,7 @@ const getDefaultPDFConfig = () => ({
   pdfProvidersConfig: {
     unpdf: { apiKey: '', baseUrl: '', enabled: true },
     mineru: { apiKey: '', baseUrl: '', enabled: false },
+    opendataloader: { apiKey: '', baseUrl: '', enabled: false },
   } as Record<PDFProviderId, { apiKey: string; baseUrl: string; enabled: boolean }>,
 });
 
@@ -412,6 +414,21 @@ function ensureBuiltInImageProviders(state: Partial<SettingsState>): void {
     const providerId = pid as ImageProviderId;
     if (!state.imageProvidersConfig![providerId]) {
       state.imageProvidersConfig![providerId] = defaultConfig[providerId];
+    }
+  });
+}
+
+/**
+ * Ensure pdfProvidersConfig includes all built-in PDF providers.
+ * Called on every rehydrate so newly added PDF providers appear automatically.
+ */
+function ensureBuiltInPDFProviders(state: Partial<SettingsState>): void {
+  if (!state.pdfProvidersConfig) return;
+  const defaultConfig = getDefaultPDFConfig().pdfProvidersConfig;
+  Object.keys(PDF_PROVIDERS).forEach((pid) => {
+    const providerId = pid as PDFProviderId;
+    if (!state.pdfProvidersConfig![providerId]) {
+      state.pdfProvidersConfig![providerId] = defaultConfig[providerId];
     }
   });
 }
@@ -729,15 +746,31 @@ export const useSettingsStore = create<SettingsState>()(
             if (!res.ok) return;
             const data = (await res.json()) as {
               providers: Record<string, { models?: string[]; baseUrl?: string }>;
-              tts: Record<string, { baseUrl?: string }>;
+              tts: Record<string, { baseUrl?: string; models?: string[] }>;
               asr: Record<string, { baseUrl?: string }>;
               pdf: Record<string, { baseUrl?: string }>;
-              image: Record<string, { baseUrl?: string }>;
-              video: Record<string, { baseUrl?: string }>;
+              image: Record<string, { baseUrl?: string; models?: string[] }>;
+              video: Record<string, { baseUrl?: string; models?: string[] }>;
               webSearch: Record<string, { baseUrl?: string }>;
             };
 
             set((state) => {
+              const toCustomModels = (
+                serverModels: string[] | undefined,
+                builtInModels: Array<{ id: string; name: string }> | undefined,
+                existingCustomModels: Array<{ id: string; name: string }> | undefined,
+              ): Array<{ id: string; name: string }> | undefined => {
+                const builtInIds = new Set((builtInModels || []).map((model) => model.id));
+                const userOnly = (existingCustomModels || []).filter((model) => !builtInIds.has(model.id));
+                const serverCustom = (serverModels || [])
+                  .filter((modelId) => !builtInIds.has(modelId))
+                  .map((modelId) => ({ id: modelId, name: modelId }));
+                const merged = [...serverCustom, ...userOnly].filter(
+                  (model, index, models) => models.findIndex((candidate) => candidate.id === model.id) === index,
+                );
+                return merged.length > 0 ? merged : undefined;
+              };
+
               // Merge LLM providers
               const newProvidersConfig = { ...state.providersConfig };
               // First reset all server flags
@@ -780,6 +813,7 @@ export const useSettingsStore = create<SettingsState>()(
                     ...newTTSConfig[key],
                     isServerConfigured: false,
                     serverBaseUrl: undefined,
+                    customModels: undefined,
                   };
                 }
               }
@@ -790,6 +824,7 @@ export const useSettingsStore = create<SettingsState>()(
                     ...newTTSConfig[key],
                     isServerConfigured: true,
                     serverBaseUrl: info.baseUrl,
+                    customModels: toCustomModels(info.models, undefined, newTTSConfig[key].customModels),
                   };
                 }
               }
@@ -849,6 +884,7 @@ export const useSettingsStore = create<SettingsState>()(
                     ...newImageConfig[key],
                     isServerConfigured: false,
                     serverBaseUrl: undefined,
+                    customModels: toCustomModels(undefined, IMAGE_PROVIDERS[key]?.models, newImageConfig[key].customModels),
                   };
                 }
               }
@@ -859,6 +895,11 @@ export const useSettingsStore = create<SettingsState>()(
                     ...newImageConfig[key],
                     isServerConfigured: true,
                     serverBaseUrl: info.baseUrl,
+                    customModels: toCustomModels(
+                      info.models,
+                      IMAGE_PROVIDERS[key]?.models,
+                      newImageConfig[key].customModels,
+                    ),
                   };
                 }
               }
@@ -872,6 +913,7 @@ export const useSettingsStore = create<SettingsState>()(
                     ...newVideoConfig[key],
                     isServerConfigured: false,
                     serverBaseUrl: undefined,
+                    customModels: toCustomModels(undefined, VIDEO_PROVIDERS[key]?.models, newVideoConfig[key].customModels),
                   };
                 }
               }
@@ -883,6 +925,11 @@ export const useSettingsStore = create<SettingsState>()(
                       ...newVideoConfig[key],
                       isServerConfigured: true,
                       serverBaseUrl: info.baseUrl,
+                      customModels: toCustomModels(
+                        info.models,
+                        VIDEO_PROVIDERS[key]?.models,
+                        newVideoConfig[key].customModels,
+                      ),
                     };
                   }
                 }
@@ -984,8 +1031,12 @@ export const useSettingsStore = create<SettingsState>()(
                     newProvidersConfig[validLLMProvider as ProviderId]?.models ?? [],
                   )
                 : '';
-              const imageModels =
-                IMAGE_PROVIDERS[validImageProvider as ImageProviderId]?.models ?? [];
+              const imageModels = validImageProvider
+                ? [
+                    ...(IMAGE_PROVIDERS[validImageProvider as ImageProviderId]?.models ?? []),
+                    ...(newImageConfig[validImageProvider as ImageProviderId]?.customModels ?? []),
+                  ]
+                : [];
               const validImageModel = validImageProvider
                 ? recoveredImageModel ||
                   validateModel(state.imageModelId, imageModels) ||
@@ -993,14 +1044,24 @@ export const useSettingsStore = create<SettingsState>()(
                   imageModels[0]?.id ||
                   ''
                 : '';
-              const videoModels =
-                VIDEO_PROVIDERS[validVideoProvider as VideoProviderId]?.models ?? [];
+              const videoModels = validVideoProvider
+                ? [
+                    ...(VIDEO_PROVIDERS[validVideoProvider as VideoProviderId]?.models ?? []),
+                    ...(newVideoConfig[validVideoProvider as VideoProviderId]?.customModels ?? []),
+                  ]
+                : [];
               const validVideoModel = validVideoProvider
                 ? recoveredVideoModel ||
                   validateModel(state.videoModelId, videoModels) ||
                   videoModels[0]?.id ||
                   ''
                 : '';
+              const ttsModels = validTTSProvider
+                ? newTTSConfig[validTTSProvider as TTSProviderId]?.customModels ?? []
+                : [];
+              const validTTSModel = ttsModels.length > 0
+                ? validateModel(state.ttsModel, ttsModels) || ttsModels[0]?.id || state.ttsModel
+                : state.ttsModel;
 
               const validTTSVoice =
                 validTTSProvider !== state.ttsProviderId
@@ -1013,6 +1074,7 @@ export const useSettingsStore = create<SettingsState>()(
 
               // === Auto-select / auto-enable (only on first run) ===
               let autoTtsProvider: TTSProviderId | undefined;
+              let autoTtsModel: string | undefined;
               let autoTtsVoice: string | undefined;
               let autoAsrProvider: ASRProviderId | undefined;
               let autoPdfProvider: PDFProviderId | undefined;
@@ -1025,8 +1087,12 @@ export const useSettingsStore = create<SettingsState>()(
 
               if (!state.autoConfigApplied) {
                 // PDF: unpdf → mineru if server has it
-                if (newPDFConfig.mineru?.isServerConfigured && state.pdfProviderId === 'unpdf') {
-                  autoPdfProvider = 'mineru' as PDFProviderId;
+                const preferredPdfProviders: PDFProviderId[] = ['opendataloader', 'mineru'];
+                const preferredPdfProvider = preferredPdfProviders.find(
+                  (providerId) => newPDFConfig[providerId]?.isServerConfigured,
+                );
+                if (preferredPdfProvider && state.pdfProviderId === 'unpdf') {
+                  autoPdfProvider = preferredPdfProvider;
                 }
 
                 // TTS: select first server provider if current is not server-configured
@@ -1036,6 +1102,7 @@ export const useSettingsStore = create<SettingsState>()(
                   !newTTSConfig[state.ttsProviderId]?.isServerConfigured
                 ) {
                   autoTtsProvider = serverTtsIds[0];
+                  autoTtsModel = data.tts[autoTtsProvider]?.models?.[0];
                   autoTtsVoice = DEFAULT_TTS_VOICES[autoTtsProvider] || 'default';
                 }
 
@@ -1055,7 +1122,10 @@ export const useSettingsStore = create<SettingsState>()(
                   !newImageConfig[state.imageProviderId]?.isServerConfigured
                 ) {
                   autoImageProvider = serverImageIds[0];
-                  const models = IMAGE_PROVIDERS[autoImageProvider]?.models;
+                  const models = [
+                    ...(IMAGE_PROVIDERS[autoImageProvider]?.models || []),
+                    ...(newImageConfig[autoImageProvider]?.customModels || []),
+                  ];
                   if (models?.length) autoImageModel = models[0].id;
                 }
                 if (serverImageIds.length > 0 && !state.imageGenerationEnabled) {
@@ -1069,7 +1139,10 @@ export const useSettingsStore = create<SettingsState>()(
                   !newVideoConfig[state.videoProviderId]?.isServerConfigured
                 ) {
                   autoVideoProvider = serverVideoIds[0];
-                  const models = VIDEO_PROVIDERS[autoVideoProvider]?.models;
+                  const models = [
+                    ...(VIDEO_PROVIDERS[autoVideoProvider]?.models || []),
+                    ...(newVideoConfig[autoVideoProvider]?.customModels || []),
+                  ];
                   if (models?.length) autoVideoModel = models[0].id;
                 }
                 if (serverVideoIds.length > 0 && !state.videoGenerationEnabled) {
@@ -1115,6 +1188,7 @@ export const useSettingsStore = create<SettingsState>()(
                   ttsProviderId: validTTSProvider as TTSProviderId,
                   ttsVoice: validTTSVoice,
                 }),
+                ...(validTTSModel !== state.ttsModel && { ttsModel: validTTSModel }),
                 ...(validASRProvider !== state.asrProviderId && {
                   asrProviderId: validASRProvider as ASRProviderId,
                 }),
@@ -1143,6 +1217,7 @@ export const useSettingsStore = create<SettingsState>()(
                   ttsProviderId: autoTtsProvider,
                   ttsVoice: autoTtsVoice,
                 }),
+                ...(autoTtsModel && { ttsModel: autoTtsModel }),
                 ...(autoAsrProvider && { asrProviderId: autoAsrProvider }),
                 ...(autoImageProvider && {
                   imageProviderId: autoImageProvider,
@@ -1186,7 +1261,8 @@ export const useSettingsStore = create<SettingsState>()(
         // Ensure providersConfig has all built-in providers (also in merge below)
         ensureBuiltInProviders(state);
 
-        // Ensure image/video configs have all built-in providers
+        // Ensure PDF/image/video configs have all built-in providers
+        ensureBuiltInPDFProviders(state);
         ensureBuiltInImageProviders(state);
         ensureBuiltInVideoProviders(state);
 
@@ -1289,6 +1365,7 @@ export const useSettingsStore = create<SettingsState>()(
       merge: (persistedState, currentState) => {
         const merged = { ...currentState, ...(persistedState as object) };
         ensureBuiltInProviders(merged as Partial<SettingsState>);
+        ensureBuiltInPDFProviders(merged as Partial<SettingsState>);
         ensureBuiltInImageProviders(merged as Partial<SettingsState>);
         ensureBuiltInVideoProviders(merged as Partial<SettingsState>);
         ensureValidProviderSelections(merged as Partial<SettingsState>);

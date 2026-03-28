@@ -137,12 +137,17 @@
  * - Always include provider name in error messages
  */
 
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { convert } from '@opendataloader/pdf';
 import { extractText, getDocumentProxy, extractImages } from 'unpdf';
 import sharp from 'sharp';
 import type { PDFParserConfig } from './types';
 import type { ParsedPdfContent } from '@/lib/types/pdf';
 import { PDF_PROVIDERS } from './constants';
 import { createLogger } from '@/lib/logger';
+import { ensureJavaRuntimeOnPath } from './java-runtime';
 
 const log = createLogger('PDFProviders');
 
@@ -174,6 +179,10 @@ export async function parsePDF(
 
     case 'mineru':
       result = await parseWithMinerU(config, pdfBuffer);
+      break;
+
+    case 'opendataloader':
+      result = await parseWithOpenDataLoader(config, pdfBuffer);
       break;
 
     default:
@@ -435,6 +444,333 @@ function extractMinerUResult(fileResult: Record<string, unknown>): ParsedPdfCont
       pdfImages,
     },
   };
+}
+
+async function parseWithOpenDataLoader(
+  config: PDFParserConfig,
+  pdfBuffer: Buffer,
+): Promise<ParsedPdfContent> {
+  ensureJavaRuntimeOnPath();
+  const tempDir = await mkdtemp(join(tmpdir(), 'openmaic-opendataloader-'));
+  const pdfPath = join(tempDir, 'document.pdf');
+
+  try {
+    await writeFile(pdfPath, pdfBuffer);
+
+    const sharedOptions = {
+      quiet: true,
+      imageOutput: 'embedded',
+      ...(config.baseUrl
+        ? {
+            hybrid: 'docling-fast',
+            hybridUrl: config.baseUrl,
+            hybridMode: 'auto',
+          }
+        : {}),
+    };
+
+    const [markdownRaw, jsonRaw] = await Promise.all([
+      convert(pdfPath, {
+        ...sharedOptions,
+        format: 'markdown',
+        toStdout: true,
+      }),
+      convert(pdfPath, {
+        ...sharedOptions,
+        format: 'json',
+        toStdout: true,
+      }),
+    ]);
+
+    const json = parseOpenDataLoaderJson(jsonRaw);
+    const elements = collectOpenDataLoaderElements(json);
+    const images = buildOpenDataLoaderImages(elements);
+    const tables = buildOpenDataLoaderTables(elements);
+    const formulas = buildOpenDataLoaderFormulas(elements);
+    const layout = buildOpenDataLoaderLayout(elements);
+    const pageCount = resolveOpenDataLoaderPageCount(json, elements);
+    const imageMapping = Object.fromEntries(images.map((image) => [image.id, image.src]));
+
+    return {
+      text: markdownRaw.trim() || buildOpenDataLoaderTextFallback(elements),
+      images: images.map((image) => image.src),
+      ...(tables.length > 0 ? { tables } : {}),
+      ...(formulas.length > 0 ? { formulas } : {}),
+      ...(layout.length > 0 ? { layout } : {}),
+      metadata: {
+        pageCount,
+        parser: 'opendataloader',
+        imageMapping,
+        pdfImages: images,
+        mode: config.baseUrl ? 'hybrid' : 'local',
+        ...(config.baseUrl ? { hybridUrl: config.baseUrl } : {}),
+      },
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown OpenDataLoader error';
+    if (/java/i.test(message) && /(not found|enoent)/i.test(message)) {
+      throw new Error('OpenDataLoader PDF requires Java 11+ to be installed and available on PATH.');
+    }
+    throw error;
+  } finally {
+    await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+function parseOpenDataLoaderJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return [];
+  }
+}
+
+function collectOpenDataLoaderElements(input: unknown): Array<Record<string, unknown>> {
+  const results: Array<Record<string, unknown>> = [];
+  const queue: unknown[] = [input];
+  const seen = new Set<unknown>();
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || seen.has(current)) {
+      continue;
+    }
+    seen.add(current);
+
+    if (Array.isArray(current)) {
+      queue.push(...current);
+      continue;
+    }
+
+    if (typeof current !== 'object') {
+      continue;
+    }
+
+    const record = current as Record<string, unknown>;
+    if (typeof record.type === 'string') {
+      results.push(record);
+    }
+    queue.push(...Object.values(record));
+  }
+
+  return results;
+}
+
+function resolveOpenDataLoaderPageCount(
+  json: unknown,
+  elements: Array<Record<string, unknown>>,
+): number {
+  const root = asRecord(json);
+  const metadata = asRecord(root?.metadata);
+  const fromMetadata =
+    asPositiveInt(metadata?.pageCount) ??
+    asPositiveInt(root?.pageCount) ??
+    asPositiveInt(root?.['page count']);
+  if (fromMetadata) {
+    return fromMetadata;
+  }
+
+  const pageNumbers = elements
+    .map((element) => asPositiveInt(element['page number']) ?? asPositiveInt(element.pageNumber))
+    .filter((value): value is number => typeof value === 'number');
+
+  return pageNumbers.length > 0 ? Math.max(...pageNumbers) : 0;
+}
+
+function buildOpenDataLoaderImages(elements: Array<Record<string, unknown>>) {
+  const images: Array<{
+    id: string;
+    src: string;
+    pageNumber: number;
+    description?: string;
+    width?: number;
+    height?: number;
+  }> = [];
+
+  for (const [index, element] of elements.entries()) {
+    const type = String(element.type || '').toLowerCase();
+    if (type !== 'image' && type !== 'picture') {
+      continue;
+    }
+
+    const src = extractEmbeddedImageSource(element);
+    if (!src) {
+      continue;
+    }
+
+    const bbox = parseBoundingBox(element['bounding box'] ?? element.boundingBox);
+    images.push({
+      id: `img_${index + 1}`,
+      src,
+      pageNumber:
+        asPositiveInt(element['page number']) ?? asPositiveInt(element.pageNumber) ?? 0,
+      description:
+        asNonEmptyString(element.description) ??
+        asNonEmptyString(element.caption) ??
+        asNonEmptyString(element.content),
+      width: bbox?.width,
+      height: bbox?.height,
+    });
+  }
+
+  return images;
+}
+
+function buildOpenDataLoaderTables(elements: Array<Record<string, unknown>>) {
+  return elements
+    .filter((element) => String(element.type || '').toLowerCase() === 'table')
+    .map((element) => ({
+      page:
+        asPositiveInt(element['page number']) ?? asPositiveInt(element.pageNumber) ?? 0,
+      data: normalizeStringMatrix(element.rows ?? element.cells ?? element.data),
+      caption: asNonEmptyString(element.caption) ?? asNonEmptyString(element.description),
+    }))
+    .filter((table) => table.data.length > 0);
+}
+
+function buildOpenDataLoaderFormulas(elements: Array<Record<string, unknown>>) {
+  return elements
+    .filter((element) => String(element.type || '').toLowerCase() === 'formula')
+    .map((element) => {
+      const bbox = parseBoundingBox(element['bounding box'] ?? element.boundingBox);
+      return {
+        page:
+          asPositiveInt(element['page number']) ?? asPositiveInt(element.pageNumber) ?? 0,
+        latex: asNonEmptyString(element.content) ?? '',
+        position: bbox,
+      };
+    })
+    .filter((formula) => formula.latex);
+}
+
+function buildOpenDataLoaderLayout(elements: Array<Record<string, unknown>>) {
+  return elements
+    .map((element) => {
+      const type = mapOpenDataLoaderLayoutType(String(element.type || '').toLowerCase());
+      if (!type) {
+        return null;
+      }
+      const bbox = parseBoundingBox(element['bounding box'] ?? element.boundingBox);
+      return {
+        page:
+          asPositiveInt(element['page number']) ?? asPositiveInt(element.pageNumber) ?? 0,
+        type,
+        content:
+          asNonEmptyString(element.content) ??
+          asNonEmptyString(element.description) ??
+          asNonEmptyString(element.caption) ??
+          '',
+        position: bbox,
+      };
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry && entry.content));
+}
+
+function buildOpenDataLoaderTextFallback(elements: Array<Record<string, unknown>>): string {
+  return elements
+    .map((element) => asNonEmptyString(element.content))
+    .filter((value): value is string => Boolean(value))
+    .join('\n\n')
+    .trim();
+}
+
+function extractEmbeddedImageSource(element: Record<string, unknown>): string | undefined {
+  const candidates = [
+    element.src,
+    element.image,
+    element.data,
+    element.base64,
+    element['image data'],
+  ];
+  for (const candidate of candidates) {
+    const normalized = normalizeEmbeddedImage(candidate);
+    if (normalized) {
+      return normalized;
+    }
+  }
+
+  const nestedImage = asRecord(element.image);
+  if (!nestedImage) {
+    return undefined;
+  }
+
+  return normalizeEmbeddedImage(
+    nestedImage.src ?? nestedImage.data ?? nestedImage.base64 ?? nestedImage.content,
+  );
+}
+
+function normalizeEmbeddedImage(input: unknown): string | undefined {
+  const value = asNonEmptyString(input);
+  if (!value) {
+    return undefined;
+  }
+  if (value.startsWith('data:image/')) {
+    return value;
+  }
+  if (/^[A-Za-z0-9+/=\r\n]+$/.test(value) && value.length > 128) {
+    return `data:image/png;base64,${value.replace(/\s+/g, '')}`;
+  }
+  return undefined;
+}
+
+function parseBoundingBox(
+  input: unknown,
+): { x: number; y: number; width: number; height: number } | undefined {
+  if (!Array.isArray(input) || input.length !== 4) {
+    return undefined;
+  }
+  const [left, bottom, right, top] = input.map((value) =>
+    typeof value === 'number' && Number.isFinite(value) ? value : NaN,
+  );
+  if (![left, bottom, right, top].every((value) => Number.isFinite(value))) {
+    return undefined;
+  }
+  return {
+    x: left,
+    y: bottom,
+    width: Math.max(0, right - left),
+    height: Math.max(0, top - bottom),
+  };
+}
+
+function mapOpenDataLoaderLayoutType(
+  type: string,
+): 'title' | 'text' | 'image' | 'table' | 'formula' | undefined {
+  if (type === 'heading' || type === 'title') return 'title';
+  if (type === 'paragraph' || type === 'list' || type === 'text') return 'text';
+  if (type === 'image' || type === 'picture') return 'image';
+  if (type === 'table') return 'table';
+  if (type === 'formula') return 'formula';
+  return undefined;
+}
+
+function normalizeStringMatrix(input: unknown): string[][] {
+  if (!Array.isArray(input)) {
+    return [];
+  }
+  return input
+    .map((row) => (Array.isArray(row) ? row.map((cell) => String(cell ?? '').trim()) : []))
+    .filter((row) => row.length > 0);
+}
+
+function asRecord(input: unknown): Record<string, unknown> | undefined {
+  return input !== null && typeof input === 'object' && !Array.isArray(input)
+    ? (input as Record<string, unknown>)
+    : undefined;
+}
+
+function asNonEmptyString(input: unknown): string | undefined {
+  if (typeof input !== 'string') {
+    return undefined;
+  }
+  const trimmed = input.trim();
+  return trimmed || undefined;
+}
+
+function asPositiveInt(input: unknown): number | undefined {
+  return typeof input === 'number' && Number.isFinite(input) && input > 0
+    ? Math.trunc(input)
+    : undefined;
 }
 
 /**

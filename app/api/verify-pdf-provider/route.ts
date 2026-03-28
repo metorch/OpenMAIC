@@ -1,8 +1,10 @@
+import { spawnSync } from 'node:child_process';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/lib/logger';
 import { apiError, apiSuccess } from '@/lib/server/api-response';
 import { resolvePDFApiKey, resolvePDFBaseUrl } from '@/lib/server/provider-config';
 import { validateUrlForSSRF } from '@/lib/server/ssrf-guard';
+import { ensureJavaRuntimeOnPath, resolveJavaExecutable } from '@/lib/pdf/java-runtime';
 
 const log = createLogger('Verify PDF Provider');
 
@@ -23,7 +25,28 @@ export async function POST(req: NextRequest) {
     }
 
     const resolvedBaseUrl = clientBaseUrl ? clientBaseUrl : resolvePDFBaseUrl(providerId, baseUrl);
-    if (!resolvedBaseUrl) {
+    if (providerId === 'opendataloader') {
+      ensureJavaRuntimeOnPath();
+      const javaCheck = spawnSync(resolveJavaExecutable(), ['-version'], {
+        encoding: 'utf8',
+        timeout: 10000,
+        windowsHide: true,
+      });
+      if (javaCheck.error || javaCheck.status !== 0) {
+        const reason =
+          javaCheck.error?.message ||
+          javaCheck.stderr ||
+          javaCheck.stdout ||
+          'Java 11+ is not available on PATH.';
+        return apiError('INTERNAL_ERROR', 500, `OpenDataLoader PDF requires Java 11+: ${reason}`);
+      }
+      if (!resolvedBaseUrl) {
+        return apiSuccess({
+          message: 'Java runtime is available. OpenDataLoader local mode is ready.',
+          status: 200,
+        });
+      }
+    } else if (!resolvedBaseUrl) {
       return apiError('MISSING_REQUIRED_FIELD', 400, 'Base URL is required');
     }
 
@@ -46,10 +69,13 @@ export async function POST(req: NextRequest) {
       return apiError('REDIRECT_NOT_ALLOWED', 403, 'Redirects are not allowed');
     }
 
-    // MinerU's FastAPI root returns 404 (no root route), but the server is reachable.
-    // Any HTTP response (including 404) means the server is up.
+    // MinerU / OpenDataLoader hybrid backends may return 404 at root; any HTTP
+    // response means the remote service itself is reachable.
     return apiSuccess({
-      message: 'Connection successful',
+      message:
+        providerId === 'opendataloader'
+          ? 'Java runtime is available and the hybrid backend is reachable.'
+          : 'Connection successful',
       status: response.status,
     });
   } catch (error) {

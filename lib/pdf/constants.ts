@@ -24,6 +24,14 @@ export const PDF_PROVIDERS: Record<PDFProviderId, PDFProviderConfig> = {
     icon: '/logos/mineru.png',
     features: ['text', 'images', 'tables', 'formulas', 'layout-analysis'],
   },
+
+  opendataloader: {
+    id: 'opendataloader',
+    name: 'OpenDataLoader PDF',
+    requiresApiKey: false,
+    icon: '/logos/unpdf.svg',
+    features: ['text', 'images', 'tables', 'formulas', 'layout-analysis', 'metadata'],
+  },
 };
 
 /**

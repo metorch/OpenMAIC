@@ -45,6 +45,16 @@ export function PDFSettings({ selectedProviderId }: PDFSettingsProps) {
   const providerConfig = pdfProvidersConfig[selectedProviderId];
   const hasBaseUrl = !!providerConfig?.baseUrl;
   const needsRemoteConfig = selectedProviderId === 'mineru';
+  const supportsOptionalHybridConfig = selectedProviderId === 'opendataloader';
+  const shouldShowProviderConfig =
+    needsRemoteConfig || supportsOptionalHybridConfig || isServerConfigured;
+  const canVerifyProvider = selectedProviderId !== 'unpdf';
+  const baseUrlLabel =
+    selectedProviderId === 'opendataloader' ? 'Hybrid Base URL' : t('settings.pdfBaseUrl');
+  const apiKeyLabel =
+    selectedProviderId === 'opendataloader' ? 'Hybrid API Key' : t('settings.pdfApiKey');
+  const baseUrlPlaceholder =
+    selectedProviderId === 'opendataloader' ? 'http://127.0.0.1:5002' : 'http://localhost:8080';
 
   // Reset state when provider changes
   const [prevSelectedProviderId, setPrevSelectedProviderId] = useState(selectedProviderId);
@@ -57,7 +67,8 @@ export function PDFSettings({ selectedProviderId }: PDFSettingsProps) {
 
   const handleTestConnection = async () => {
     const baseUrl = providerConfig?.baseUrl;
-    if (!baseUrl) return;
+    if (selectedProviderId === 'unpdf') return;
+    if (selectedProviderId !== 'opendataloader' && !baseUrl) return;
 
     setTestStatus('testing');
     setTestMessage('');
@@ -99,11 +110,11 @@ export function PDFSettings({ selectedProviderId }: PDFSettingsProps) {
       )}
 
       {/* Base URL + API Key Configuration (for remote providers like MinerU) */}
-      {(needsRemoteConfig || isServerConfigured) && (
+      {shouldShowProviderConfig && (
         <>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label className="text-sm">{t('settings.pdfBaseUrl')}</Label>
+              <Label className="text-sm">{baseUrlLabel}</Label>
               <div className="flex gap-2">
                 <Input
                   name={`pdf-base-url-${selectedProviderId}`}
@@ -111,7 +122,7 @@ export function PDFSettings({ selectedProviderId }: PDFSettingsProps) {
                   autoCapitalize="none"
                   autoCorrect="off"
                   spellCheck={false}
-                  placeholder="http://localhost:8080"
+                  placeholder={baseUrlPlaceholder}
                   value={providerConfig?.baseUrl || ''}
                   onChange={(e) =>
                     setPDFProviderConfig(selectedProviderId, { baseUrl: e.target.value })
@@ -122,7 +133,11 @@ export function PDFSettings({ selectedProviderId }: PDFSettingsProps) {
                   variant="outline"
                   size="sm"
                   onClick={handleTestConnection}
-                  disabled={testStatus === 'testing' || !hasBaseUrl}
+                  disabled={
+                    testStatus === 'testing' ||
+                    !canVerifyProvider ||
+                    (selectedProviderId !== 'opendataloader' && !hasBaseUrl)
+                  }
                   className="gap-1.5 shrink-0"
                 >
                   {testStatus === 'testing' ? (
@@ -135,11 +150,17 @@ export function PDFSettings({ selectedProviderId }: PDFSettingsProps) {
                   )}
                 </Button>
               </div>
+              {selectedProviderId === 'opendataloader' ? (
+                <p className="text-xs text-muted-foreground">
+                  Optional. Leave blank for local Java mode, or fill a hybrid backend URL for
+                  OCR/formula/table enrichment.
+                </p>
+              ) : null}
             </div>
 
             <div className="space-y-2">
               <Label className="text-sm">
-                {t('settings.pdfApiKey')}
+                {apiKeyLabel}
                 <span className="text-muted-foreground ml-1 font-normal">
                   ({t('settings.optional')})
                 </span>
@@ -197,7 +218,8 @@ export function PDFSettings({ selectedProviderId }: PDFSettingsProps) {
           {(() => {
             const effectiveBaseUrl = providerConfig?.baseUrl || '';
             if (!effectiveBaseUrl) return null;
-            const fullUrl = effectiveBaseUrl + '/file_parse';
+            const fullUrl =
+              selectedProviderId === 'mineru' ? effectiveBaseUrl + '/file_parse' : effectiveBaseUrl;
             return (
               <p className="text-xs text-muted-foreground break-all">
                 {t('settings.requestUrl')}: {fullUrl}
