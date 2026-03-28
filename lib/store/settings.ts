@@ -281,11 +281,11 @@ const getDefaultAudioConfig = () => ({
 
 // Initialize default PDF config
 const getDefaultPDFConfig = () => ({
-  pdfProviderId: 'unpdf' as PDFProviderId,
+  pdfProviderId: 'opendataloader' as PDFProviderId,
   pdfProvidersConfig: {
+    opendataloader: { apiKey: '', baseUrl: '', enabled: true },
     unpdf: { apiKey: '', baseUrl: '', enabled: true },
     mineru: { apiKey: '', baseUrl: '', enabled: false },
-    opendataloader: { apiKey: '', baseUrl: '', enabled: false },
   } as Record<PDFProviderId, { apiKey: string; baseUrl: string; enabled: boolean }>,
 });
 
@@ -1091,7 +1091,10 @@ export const useSettingsStore = create<SettingsState>()(
                 const preferredPdfProvider = preferredPdfProviders.find(
                   (providerId) => newPDFConfig[providerId]?.isServerConfigured,
                 );
-                if (preferredPdfProvider && state.pdfProviderId === 'unpdf') {
+                if (
+                  preferredPdfProvider &&
+                  (state.pdfProviderId === 'unpdf' || state.pdfProviderId === 'opendataloader')
+                ) {
                   autoPdfProvider = preferredPdfProvider;
                 }
 

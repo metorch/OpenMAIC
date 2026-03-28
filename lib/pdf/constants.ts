@@ -9,6 +9,14 @@ import type { PDFProviderId, PDFProviderConfig } from './types';
  * PDF Provider Registry
  */
 export const PDF_PROVIDERS: Record<PDFProviderId, PDFProviderConfig> = {
+  opendataloader: {
+    id: 'opendataloader',
+    name: 'OpenDataLoader PDF',
+    requiresApiKey: false,
+    icon: '/logos/unpdf.svg',
+    features: ['text', 'images', 'tables', 'formulas', 'layout-analysis', 'metadata'],
+  },
+
   unpdf: {
     id: 'unpdf',
     name: 'unpdf',
@@ -23,14 +31,6 @@ export const PDF_PROVIDERS: Record<PDFProviderId, PDFProviderConfig> = {
     requiresApiKey: false,
     icon: '/logos/mineru.png',
     features: ['text', 'images', 'tables', 'formulas', 'layout-analysis'],
-  },
-
-  opendataloader: {
-    id: 'opendataloader',
-    name: 'OpenDataLoader PDF',
-    requiresApiKey: false,
-    icon: '/logos/unpdf.svg',
-    features: ['text', 'images', 'tables', 'formulas', 'layout-analysis', 'metadata'],
   },
 };
 
