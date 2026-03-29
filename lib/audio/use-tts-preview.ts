@@ -12,6 +12,7 @@ export interface TTSPreviewOptions {
   providerId: string;
   voice: string;
   speed: number;
+  model?: string;
   apiKey?: string;
   baseUrl?: string;
 }
@@ -98,6 +99,7 @@ export function useTTSPreview() {
           ttsVoice: options.voice,
           ttsSpeed: options.speed,
         };
+        if (options.model?.trim()) body.ttsModel = options.model;
         if (options.apiKey?.trim()) body.ttsApiKey = options.apiKey;
         if (options.baseUrl?.trim()) body.ttsBaseUrl = options.baseUrl;
 

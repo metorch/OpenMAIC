@@ -80,6 +80,7 @@
  */
 export type TTSProviderId =
   | 'openai-tts'
+  | 'minimax-tts'
   | 'azure-tts'
   | 'glm-tts'
   | 'qwen-tts'
@@ -128,6 +129,7 @@ export interface TTSModelConfig {
   providerId: TTSProviderId;
   apiKey?: string;
   baseUrl?: string;
+  model?: string;
   voice: string;
   speed?: number;
   format?: string;

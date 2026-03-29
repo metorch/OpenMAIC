@@ -139,6 +139,7 @@ export async function generateAndStoreTTS(
       ttsProviderId: settings.ttsProviderId,
       ttsVoice: settings.ttsVoice,
       ttsSpeed: settings.ttsSpeed,
+      ttsModel: settings.ttsModel || undefined,
       ttsApiKey: ttsProviderConfig?.apiKey || undefined,
       ttsBaseUrl: ttsProviderConfig?.baseUrl || undefined,
     }),

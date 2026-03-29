@@ -35,6 +35,7 @@ import type {
   ThinkingConfig,
 } from '@/lib/types/provider';
 import { createLogger } from '@/lib/logger';
+import { getGeminiAuthHeaders, normalizeGeminiBaseUrl } from '@/lib/utils/gemini-relay';
 // NOTE: Do NOT import thinking-context.ts here — it uses node:async_hooks
 // which is server-only, and this file is also used on the client via
 // settings.ts. The thinking context is read from globalThis instead
@@ -1113,9 +1114,11 @@ export function getModel(config: ModelConfig): ModelWithInfo {
     }
 
     case 'google': {
+      const normalizedGoogleBaseUrl = normalizeGeminiBaseUrl(effectiveBaseUrl);
       const googleOptions: Parameters<typeof createGoogleGenerativeAI>[0] = {
         apiKey: effectiveApiKey,
-        baseURL: effectiveBaseUrl,
+        baseURL: normalizedGoogleBaseUrl,
+        headers: getGeminiAuthHeaders(effectiveApiKey, normalizedGoogleBaseUrl),
       };
       if (config.proxy) {
         // Dynamic require to avoid bundling undici on the client side

@@ -94,6 +94,8 @@
 import type { TTSModelConfig } from './types';
 import { TTS_PROVIDERS } from './constants';
 
+const MINIMAX_NATIVE_HOSTS = ['api.minimaxi.com', 'api.minimax.chat'];
+
 /**
  * Result of TTS generation
  */
@@ -140,6 +142,9 @@ export async function generateTTS(
     case 'openai-tts':
       return await generateOpenAITTS(config, text);
 
+    case 'minimax-tts':
+      return await generateMiniMaxTTS(config, text);
+
     case 'azure-tts':
       return await generateAzureTTS(config, text);
 
@@ -173,8 +178,8 @@ async function generateOpenAITTS(
   text: string,
 ): Promise<TTSGenerationResult> {
   const baseUrl = config.baseUrl || TTS_PROVIDERS['openai-tts'].defaultBaseUrl;
+  const model = config.model || 'gpt-4o-mini-tts';
 
-  // Use gpt-4o-mini-tts for best quality and intelligent realtime applications
   const response = await fetch(`${baseUrl}/audio/speech`, {
     method: 'POST',
     headers: {
@@ -182,7 +187,7 @@ async function generateOpenAITTS(
       'Content-Type': 'application/json; charset=utf-8',
     },
     body: JSON.stringify({
-      model: 'gpt-4o-mini-tts',
+      model,
       input: text,
       voice: config.voice,
       speed: config.speed || 1.0,
@@ -199,6 +204,104 @@ async function generateOpenAITTS(
     audio: new Uint8Array(arrayBuffer),
     format: 'mp3',
   };
+}
+
+/**
+ * MiniMax Speech implementation.
+ * Supports both native MiniMax roots and relay deployments.
+ */
+async function generateMiniMaxTTS(
+  config: TTSModelConfig,
+  text: string,
+): Promise<TTSGenerationResult> {
+  const endpoint = resolveMiniMaxTtsEndpoint(config.baseUrl);
+  const model = config.model || 'speech-02-hd';
+  const speed = Math.min(2, Math.max(0.5, config.speed || 1.0));
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${config.apiKey}`,
+      'Content-Type': 'application/json; charset=utf-8',
+    },
+    body: JSON.stringify({
+      model,
+      text,
+      stream: false,
+      output_format: 'hex',
+      voice_setting: {
+        voice_id: config.voice || 'female-yujie',
+        speed,
+        vol: 1,
+        pitch: 0,
+      },
+      audio_setting: {
+        sample_rate: 32000,
+        bitrate: 128000,
+        format: 'mp3',
+        channel: 1,
+      },
+      subtitle_enable: false,
+    }),
+  });
+
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message =
+      payload?.base_resp?.status_msg ||
+      payload?.error?.message ||
+      payload?.message ||
+      response.statusText;
+    throw new Error(`MiniMax Speech API error: ${message}`);
+  }
+
+  const hexAudio = payload?.data?.audio;
+  if (!hexAudio || typeof hexAudio !== 'string') {
+    throw new Error('MiniMax Speech API error: no audio data received');
+  }
+
+  return {
+    audio: new Uint8Array(Buffer.from(hexAudio, 'hex')),
+    format: payload?.extra_info?.audio_format || 'mp3',
+  };
+}
+
+export function resolveMiniMaxTtsEndpoint(baseUrl?: string): string {
+  const rawBaseUrl = (baseUrl || TTS_PROVIDERS['minimax-tts'].defaultBaseUrl || '').trim();
+  const fallbackNativeEndpoint = 'https://api.minimaxi.com/v1/t2a_v2';
+  if (!rawBaseUrl) {
+    return fallbackNativeEndpoint;
+  }
+
+  try {
+    const parsed = new URL(rawBaseUrl);
+    const pathname = parsed.pathname.replace(/\/+$/, '');
+    const isNativeHost = MINIMAX_NATIVE_HOSTS.includes(parsed.hostname.toLowerCase());
+    const suffix = isNativeHost ? '/v1/t2a_v2' : '/minimax/v1/t2a_v2';
+
+    if (pathname.endsWith('/t2a_v2')) {
+      return `${parsed.origin}${pathname}`;
+    }
+    if (pathname.endsWith('/v1')) {
+      return `${parsed.origin}${pathname}/t2a_v2`;
+    }
+    if (!pathname || pathname === '/') {
+      return `${parsed.origin}${suffix}`;
+    }
+    return `${parsed.origin}${pathname}${suffix}`;
+  } catch {
+    const trimmed = rawBaseUrl.replace(/\/+$/, '');
+    if (trimmed.endsWith('/t2a_v2')) {
+      return trimmed;
+    }
+    if (trimmed.endsWith('/v1')) {
+      return `${trimmed}/t2a_v2`;
+    }
+    if (MINIMAX_NATIVE_HOSTS.some((host) => trimmed.includes(host))) {
+      return `${trimmed}/v1/t2a_v2`;
+    }
+    return `${trimmed}/minimax/v1/t2a_v2`;
+  }
 }
 
 /**
@@ -246,6 +349,7 @@ async function generateAzureTTS(
  */
 async function generateGLMTTS(config: TTSModelConfig, text: string): Promise<TTSGenerationResult> {
   const baseUrl = config.baseUrl || TTS_PROVIDERS['glm-tts'].defaultBaseUrl;
+  const model = config.model || 'glm-tts';
 
   const response = await fetch(`${baseUrl}/audio/speech`, {
     method: 'POST',
@@ -254,7 +358,7 @@ async function generateGLMTTS(config: TTSModelConfig, text: string): Promise<TTS
       'Content-Type': 'application/json; charset=utf-8',
     },
     body: JSON.stringify({
-      model: 'glm-tts',
+      model,
       input: text,
       voice: config.voice,
       speed: config.speed || 1.0,
@@ -289,6 +393,7 @@ async function generateGLMTTS(config: TTSModelConfig, text: string): Promise<TTS
  */
 async function generateQwenTTS(config: TTSModelConfig, text: string): Promise<TTSGenerationResult> {
   const baseUrl = config.baseUrl || TTS_PROVIDERS['qwen-tts'].defaultBaseUrl;
+  const model = config.model || 'qwen3-tts-flash';
 
   // Calculate speed: Qwen3 uses rate parameter from -500 to 500
   // speed 1.0 = rate 0, speed 2.0 = rate 500, speed 0.5 = rate -250
@@ -301,7 +406,7 @@ async function generateQwenTTS(config: TTSModelConfig, text: string): Promise<TT
       'Content-Type': 'application/json; charset=utf-8',
     },
     body: JSON.stringify({
-      model: 'qwen3-tts-flash',
+      model,
       input: {
         text,
         voice: config.voice,
@@ -349,6 +454,7 @@ async function generateElevenLabsTTS(
   text: string,
 ): Promise<TTSGenerationResult> {
   const baseUrl = config.baseUrl || TTS_PROVIDERS['elevenlabs-tts'].defaultBaseUrl;
+  const model = config.model || 'eleven_multilingual_v2';
   const requestedFormat = config.format || 'mp3';
   const clampedSpeed = Math.min(1.2, Math.max(0.7, config.speed || 1.0));
   const outputFormatMap: Record<string, string> = {
@@ -371,7 +477,7 @@ async function generateElevenLabsTTS(
       },
       body: JSON.stringify({
         text,
-        model_id: 'eleven_multilingual_v2',
+        model_id: model,
         voice_settings: {
           stability: 0.5,
           similarity_boost: 0.75,
@@ -404,7 +510,7 @@ export async function getCurrentTTSConfig(): Promise<TTSModelConfig> {
 
   // Lazy import to avoid circular dependency
   const { useSettingsStore } = await import('@/lib/store/settings');
-  const { ttsProviderId, ttsVoice, ttsSpeed, ttsProvidersConfig } = useSettingsStore.getState();
+  const { ttsProviderId, ttsModel, ttsVoice, ttsSpeed, ttsProvidersConfig } = useSettingsStore.getState();
 
   const providerConfig = ttsProvidersConfig?.[ttsProviderId];
 
@@ -412,6 +518,7 @@ export async function getCurrentTTSConfig(): Promise<TTSModelConfig> {
     providerId: ttsProviderId,
     apiKey: providerConfig?.apiKey,
     baseUrl: providerConfig?.baseUrl,
+    model: ttsModel,
     voice: ttsVoice,
     speed: ttsSpeed,
   };
@@ -437,6 +544,7 @@ async function generateDoubaoTTS(
   const accessKey = config.apiKey!.slice(colonIdx + 1);
 
   const baseUrl = config.baseUrl || TTS_PROVIDERS['doubao-tts'].defaultBaseUrl;
+  const resourceId = config.model || 'seed-tts-2.0';
   const speechRate = Math.round(((config.speed || 1.0) - 1.0) * 100);
 
   const response = await fetch(`${baseUrl}/unidirectional`, {
@@ -445,7 +553,7 @@ async function generateDoubaoTTS(
       'Content-Type': 'application/json',
       'X-Api-App-Id': appId,
       'X-Api-Access-Key': accessKey,
-      'X-Api-Resource-Id': 'seed-tts-2.0',
+      'X-Api-Resource-Id': resourceId,
     },
     body: JSON.stringify({
       user: { uid: 'openmaic' },

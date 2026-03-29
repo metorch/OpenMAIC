@@ -9,7 +9,11 @@
 
 import { NextRequest } from 'next/server';
 import { generateTTS } from '@/lib/audio/tts-providers';
-import { resolveTTSApiKey, resolveTTSBaseUrl } from '@/lib/server/provider-config';
+import {
+  getServerTTSProviders,
+  resolveTTSApiKey,
+  resolveTTSBaseUrl,
+} from '@/lib/server/provider-config';
 import type { TTSProviderId } from '@/lib/audio/types';
 import { createLogger } from '@/lib/logger';
 import { apiError, apiSuccess } from '@/lib/server/api-response';
@@ -22,12 +26,22 @@ export const maxDuration = 30;
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { text, audioId, ttsProviderId, ttsVoice, ttsSpeed, ttsApiKey, ttsBaseUrl } = body as {
+    const {
+      text,
+      audioId,
+      ttsProviderId,
+      ttsVoice,
+      ttsSpeed,
+      ttsModel,
+      ttsApiKey,
+      ttsBaseUrl,
+    } = body as {
       text: string;
       audioId: string;
       ttsProviderId: TTSProviderId;
       ttsVoice: string;
       ttsSpeed?: number;
+      ttsModel?: string;
       ttsApiKey?: string;
       ttsBaseUrl?: string;
     };
@@ -60,6 +74,7 @@ export async function POST(req: NextRequest) {
     const baseUrl = clientBaseUrl
       ? clientBaseUrl
       : resolveTTSBaseUrl(ttsProviderId, ttsBaseUrl || undefined);
+    const serverModel = getServerTTSProviders()[ttsProviderId]?.models?.[0];
 
     // Build TTS config
     const config = {
@@ -68,6 +83,7 @@ export async function POST(req: NextRequest) {
       speed: ttsSpeed ?? 1.0,
       apiKey,
       baseUrl,
+      model: ttsModel || serverModel,
     };
 
     log.info(

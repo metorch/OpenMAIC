@@ -79,8 +79,11 @@ export async function generateMediaForClassroom(
   if (requests.length === 0) return {};
 
   // Resolve providers
-  const imageProviderIds = Object.keys(getServerImageProviders());
-  const videoProviderIds = Object.keys(getServerVideoProviders());
+  const serverImageProviders = getServerImageProviders();
+  const serverVideoProviders = getServerVideoProviders();
+  const serverTTSProviders = getServerTTSProviders();
+  const imageProviderIds = Object.keys(serverImageProviders);
+  const videoProviderIds = Object.keys(serverVideoProviders);
 
   const mediaMap: Record<string, string> = {};
 
@@ -99,10 +102,18 @@ export async function generateMediaForClassroom(
           continue;
         }
         const providerConfig = IMAGE_PROVIDERS[providerId];
-        const model = providerConfig?.models?.[0]?.id;
+        const model =
+          serverImageProviders[providerId]?.models?.[0] ??
+          providerConfig?.models?.[0]?.id;
 
         const result = await generateImage(
-          { providerId, apiKey, baseUrl: resolveImageBaseUrl(providerId), model },
+          {
+            providerId,
+            apiKey,
+            baseUrl:
+              serverImageProviders[providerId]?.baseUrl ?? resolveImageBaseUrl(providerId),
+            model,
+          },
           { prompt: req.prompt, aspectRatio: req.aspectRatio || '16:9' },
         );
 
@@ -140,7 +151,9 @@ export async function generateMediaForClassroom(
           continue;
         }
         const providerConfig = VIDEO_PROVIDERS[providerId];
-        const model = providerConfig?.models?.[0]?.id;
+        const model =
+          serverVideoProviders[providerId]?.models?.[0] ??
+          providerConfig?.models?.[0]?.id;
 
         const normalized = normalizeVideoOptions(providerId, {
           prompt: req.prompt,
@@ -148,7 +161,13 @@ export async function generateMediaForClassroom(
         });
 
         const result = await generateVideo(
-          { providerId, apiKey, baseUrl: resolveVideoBaseUrl(providerId), model },
+          {
+            providerId,
+            apiKey,
+            baseUrl:
+              serverVideoProviders[providerId]?.baseUrl ?? resolveVideoBaseUrl(providerId),
+            model,
+          },
           normalized,
         );
 
@@ -208,9 +227,10 @@ export async function generateTTSForClassroom(
 ): Promise<void> {
   const audioDir = path.join(CLASSROOMS_DIR, classroomId, 'audio');
   await ensureDir(audioDir);
+  const serverTTSProviders = getServerTTSProviders();
 
   // Resolve TTS provider (exclude browser-native-tts)
-  const ttsProviderIds = Object.keys(getServerTTSProviders()).filter(
+  const ttsProviderIds = Object.keys(serverTTSProviders).filter(
     (id) => id !== 'browser-native-tts',
   );
   if (ttsProviderIds.length === 0) {
@@ -224,7 +244,11 @@ export async function generateTTSForClassroom(
     log.warn(`No API key for TTS provider "${providerId}", skipping TTS generation`);
     return;
   }
-  const ttsBaseUrl = resolveTTSBaseUrl(providerId) || TTS_PROVIDERS[providerId]?.defaultBaseUrl;
+  const ttsBaseUrl =
+    serverTTSProviders[providerId]?.baseUrl ||
+    resolveTTSBaseUrl(providerId) ||
+    TTS_PROVIDERS[providerId]?.defaultBaseUrl;
+  const ttsModel = serverTTSProviders[providerId]?.models?.[0];
   const voice = DEFAULT_TTS_VOICES[providerId] || 'default';
   const format = TTS_PROVIDERS[providerId]?.supportedFormats?.[0] || 'mp3';
 
@@ -242,7 +266,14 @@ export async function generateTTSForClassroom(
 
       try {
         const result = await generateTTS(
-          { providerId, apiKey, baseUrl: ttsBaseUrl, voice, speed: speechAction.speed },
+          {
+            providerId,
+            apiKey,
+            baseUrl: ttsBaseUrl,
+            model: ttsModel,
+            voice,
+            speed: speechAction.speed,
+          },
           speechAction.text,
         );
 

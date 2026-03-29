@@ -25,6 +25,7 @@ interface QueueItem {
 
 export function useDiscussionTTS({ enabled, agents, onAudioStateChange }: DiscussionTTSOptions) {
   const ttsProvidersConfig = useSettingsStore((s) => s.ttsProvidersConfig);
+  const ttsModel = useSettingsStore((s) => s.ttsModel);
   const ttsSpeed = useSettingsStore((s) => s.ttsSpeed);
   const ttsMuted = useSettingsStore((s) => s.ttsMuted);
   const ttsVolume = useSettingsStore((s) => s.ttsVolume);
@@ -147,6 +148,7 @@ export function useDiscussionTTS({ enabled, agents, onAudioStateChange }: Discus
           ttsProviderId: item.providerId,
           ttsVoice: item.voiceId,
           ttsSpeed: ttsSpeed,
+          ttsModel: ttsModel || undefined,
           ttsApiKey: providerConfig?.apiKey,
           ttsBaseUrl: providerConfig?.serverBaseUrl || providerConfig?.baseUrl,
         }),
@@ -203,7 +205,7 @@ export function useDiscussionTTS({ enabled, agents, onAudioStateChange }: Discus
         queueMicrotask(() => processQueueRef.current());
       }
     }
-  }, [enabled, ttsMuted, ttsVolume, ttsProvidersConfig, ttsSpeed, playbackSpeed]);
+  }, [enabled, ttsMuted, ttsVolume, ttsProvidersConfig, ttsModel, ttsSpeed, playbackSpeed]);
 
   processQueueRef.current = processQueue;
 

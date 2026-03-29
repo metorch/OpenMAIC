@@ -305,14 +305,18 @@ function GenerationPreviewContent() {
         setWebSearchSources([]);
 
         const wsSettings = useSettingsStore.getState();
+        const wsProviderId = wsSettings.webSearchProviderId;
+        const wsProviderConfig = wsSettings.webSearchProvidersConfig?.[wsProviderId];
         const wsApiKey =
-          wsSettings.webSearchProvidersConfig?.[wsSettings.webSearchProviderId]?.apiKey;
+          wsProviderConfig?.apiKey;
         const res = await fetch('/api/web-search', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             query: currentSession.requirements.requirement,
+            providerId: wsProviderId,
             apiKey: wsApiKey || undefined,
+            baseUrl: wsProviderConfig?.baseUrl || undefined,
           }),
           signal,
         });
@@ -730,6 +734,7 @@ function GenerationPreviewContent() {
                 ttsProviderId: settings.ttsProviderId,
                 ttsVoice: settings.ttsVoice,
                 ttsSpeed: settings.ttsSpeed,
+                ttsModel: settings.ttsModel || undefined,
                 ttsApiKey: ttsProviderConfig?.apiKey || undefined,
                 ttsBaseUrl: ttsProviderConfig?.baseUrl || undefined,
               }),

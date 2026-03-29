@@ -24,8 +24,10 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
 
   const ttsVoice = useSettingsStore((state) => state.ttsVoice);
   const ttsSpeed = useSettingsStore((state) => state.ttsSpeed);
+  const ttsModel = useSettingsStore((state) => state.ttsModel);
   const ttsProvidersConfig = useSettingsStore((state) => state.ttsProvidersConfig);
   const setTTSProviderConfig = useSettingsStore((state) => state.setTTSProviderConfig);
+  const setTtsModel = useSettingsStore((state) => state.setTtsModel);
   const activeProviderId = useSettingsStore((state) => state.ttsProviderId);
 
   // When testing a non-active provider, use that provider's default voice
@@ -37,6 +39,7 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
 
   const ttsProvider = TTS_PROVIDERS[selectedProviderId] ?? TTS_PROVIDERS['openai-tts'];
   const isServerConfigured = !!ttsProvidersConfig[selectedProviderId]?.isServerConfigured;
+  const providerModels = ttsProvidersConfig[selectedProviderId]?.customModels ?? [];
 
   const [showApiKey, setShowApiKey] = useState(false);
   const [testText, setTestText] = useState(t('settings.ttsTestTextDefault'));
@@ -86,6 +89,7 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
         providerId: selectedProviderId,
         voice: effectiveVoice,
         speed: ttsSpeed,
+        model: ttsModel,
         apiKey: ttsProvidersConfig[selectedProviderId]?.apiKey,
         baseUrl: ttsProvidersConfig[selectedProviderId]?.baseUrl,
       });
@@ -259,6 +263,32 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
             );
           })()}
         </>
+      )}
+
+      {/* Model */}
+      {providerModels.length > 0 && (
+        <div className="space-y-2">
+          <Label className="text-sm">{t('settings.ttsModel')}</Label>
+          <Input
+            list={`tts-model-options-${selectedProviderId}`}
+            name={`tts-model-${selectedProviderId}`}
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder={t('settings.ttsModelPlaceholder')}
+            value={ttsModel}
+            onChange={(e) => setTtsModel(e.target.value)}
+            className="font-mono text-sm"
+          />
+          <datalist id={`tts-model-options-${selectedProviderId}`}>
+            {providerModels.map((model) => (
+              <option key={model.id} value={model.id}>
+                {model.name}
+              </option>
+            ))}
+          </datalist>
+        </div>
       )}
 
       {/* Test TTS */}

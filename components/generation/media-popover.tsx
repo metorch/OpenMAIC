@@ -85,6 +85,7 @@ const TABS: Array<{ id: TabId; icon: LucideIcon; label: string }> = [
 function getTTSProviderName(providerId: TTSProviderId, t: (key: string) => string): string {
   const names: Record<TTSProviderId, string> = {
     'openai-tts': t('settings.providerOpenAITTS'),
+    'minimax-tts': t('settings.providerMiniMaxTTS'),
     'azure-tts': t('settings.providerAzureTTS'),
     'glm-tts': t('settings.providerGLMTTS'),
     'qwen-tts': t('settings.providerQwenTTS'),
@@ -133,6 +134,7 @@ export function MediaPopover({ onSettingsOpen }: MediaPopoverProps) {
   const setVideoModelId = useSettingsStore((s) => s.setVideoModelId);
 
   const ttsProviderId = useSettingsStore((s) => s.ttsProviderId);
+  const ttsModel = useSettingsStore((s) => s.ttsModel);
   const ttsVoice = useSettingsStore((s) => s.ttsVoice);
   const ttsSpeed = useSettingsStore((s) => s.ttsSpeed);
   const ttsProvidersConfig = useSettingsStore((s) => s.ttsProvidersConfig);
@@ -272,6 +274,7 @@ export function MediaPopover({ onSettingsOpen }: MediaPopoverProps) {
         providerId: ttsProviderId,
         voice: ttsVoice,
         speed: ttsSpeed,
+        model: ttsModel,
         apiKey: providerConfig?.apiKey,
         baseUrl: providerConfig?.baseUrl,
       });
@@ -285,6 +288,7 @@ export function MediaPopover({ onSettingsOpen }: MediaPopoverProps) {
     startPreview,
     stopPreview,
     t,
+    ttsModel,
     ttsProviderId,
     ttsProvidersConfig,
     ttsSpeed,

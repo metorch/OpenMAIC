@@ -22,6 +22,12 @@ export function WebSearchSettings({ selectedProviderId }: WebSearchSettingsProps
 
   const provider = WEB_SEARCH_PROVIDERS[selectedProviderId];
   const isServerConfigured = !!webSearchProvidersConfig[selectedProviderId]?.isServerConfigured;
+  const isOpenAIResponses = selectedProviderId === 'openai-responses';
+  const apiKeyLabel = isOpenAIResponses ? 'API Key' : t('settings.webSearchApiKey');
+  const apiKeyHint = isOpenAIResponses
+    ? 'Use an OpenAI-compatible Responses API key. Recommended models for search: gpt-4.1 first, gpt-4.1-mini for lower cost.'
+    : t('settings.webSearchApiKeyHint');
+  const requestPath = isOpenAIResponses ? '/responses' : '/search';
 
   // Reset showApiKey when provider changes (derived state pattern)
   const [prevSelectedProviderId, setPrevSelectedProviderId] = useState(selectedProviderId);
@@ -44,7 +50,7 @@ export function WebSearchSettings({ selectedProviderId }: WebSearchSettingsProps
         <>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label className="text-sm">{t('settings.webSearchApiKey')}</Label>
+              <Label className="text-sm">{apiKeyLabel}</Label>
               <div className="relative">
                 <Input
                   name={`web-search-api-key-${selectedProviderId}`}
@@ -72,7 +78,7 @@ export function WebSearchSettings({ selectedProviderId }: WebSearchSettingsProps
                   {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
-              <p className="text-xs text-muted-foreground">{t('settings.webSearchApiKeyHint')}</p>
+              <p className="text-xs text-muted-foreground">{apiKeyHint}</p>
             </div>
 
             <div className="space-y-2">
@@ -102,7 +108,7 @@ export function WebSearchSettings({ selectedProviderId }: WebSearchSettingsProps
               provider.defaultBaseUrl ||
               '';
             if (!effectiveBaseUrl) return null;
-            const fullUrl = effectiveBaseUrl + '/search';
+            const fullUrl = effectiveBaseUrl + requestPath;
             return (
               <p className="text-xs text-muted-foreground break-all">
                 {t('settings.requestUrl')}: {fullUrl}

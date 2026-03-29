@@ -2,41 +2,76 @@
  * Web Search API
  *
  * POST /api/web-search
- * Simple JSON request/response using Tavily search.
+ * Simple JSON request/response using the configured web-search provider.
  */
 
-import { searchWithTavily, formatSearchResultsAsContext } from '@/lib/web-search/tavily';
-import { resolveWebSearchApiKey } from '@/lib/server/provider-config';
 import { createLogger } from '@/lib/logger';
 import { apiError, apiSuccess } from '@/lib/server/api-response';
+import {
+  getServerWebSearchProviders,
+  resolveWebSearchApiKey,
+  resolveWebSearchBaseUrl,
+  resolveWebSearchModel,
+} from '@/lib/server/provider-config';
+import { searchWithOpenAIResponses } from '@/lib/web-search/openai-responses';
+import type { WebSearchProviderId } from '@/lib/web-search/types';
+import { formatSearchResultsAsContext, searchWithTavily } from '@/lib/web-search/tavily';
 
 const log = createLogger('WebSearch');
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { query, apiKey: clientApiKey } = body as {
+    const {
+      query,
+      providerId: rawProviderId,
+      apiKey: clientApiKey,
+      baseUrl: clientBaseUrl,
+      model: clientModel,
+    } = body as {
       query?: string;
+      providerId?: WebSearchProviderId;
       apiKey?: string;
+      baseUrl?: string;
+      model?: string;
     };
 
     if (!query || !query.trim()) {
       return apiError('MISSING_REQUIRED_FIELD', 400, 'query is required');
     }
 
-    const apiKey = resolveWebSearchApiKey(clientApiKey);
+    const serverProviders = getServerWebSearchProviders();
+    const providerId =
+      rawProviderId ||
+      (serverProviders['openai-responses']
+        ? 'openai-responses'
+        : serverProviders.tavily
+          ? 'tavily'
+          : 'tavily');
+
+    const apiKey = resolveWebSearchApiKey(providerId, clientApiKey);
     if (!apiKey) {
       return apiError(
         'MISSING_API_KEY',
         400,
-        'Tavily API key is not configured. Set it in Settings → Web Search or set TAVILY_API_KEY env var.',
+        'Web-search API key is not configured. Set it in Settings -> Web Search or configure it in server-providers.yml.',
       );
     }
 
-    const result = await searchWithTavily({ query: query.trim(), apiKey });
+    const result =
+      providerId === 'openai-responses'
+        ? await searchWithOpenAIResponses({
+            query: query.trim(),
+            apiKey,
+            baseUrl: resolveWebSearchBaseUrl(providerId, clientBaseUrl),
+            model: resolveWebSearchModel(providerId, clientModel),
+          })
+        : await searchWithTavily({ query: query.trim(), apiKey });
+
     const context = formatSearchResultsAsContext(result);
 
     return apiSuccess({
+      providerId,
       answer: result.answer,
       sources: result.sources,
       context,

@@ -145,6 +145,45 @@ export const TTS_PROVIDERS: Record<TTSProviderId, TTSProviderConfig> = {
     speedRange: { min: 0.25, max: 4.0, default: 1.0 },
   },
 
+  'minimax-tts': {
+    id: 'minimax-tts',
+    name: 'MiniMax Speech',
+    requiresApiKey: true,
+    defaultBaseUrl: 'https://api.minimaxi.com',
+    voices: [
+      {
+        id: 'female-yujie',
+        name: 'Yujie',
+        language: 'zh-CN',
+        gender: 'female',
+        description: 'Warm and mature Mandarin narration voice',
+      },
+      {
+        id: 'female-shaonv',
+        name: 'Shaonv',
+        language: 'zh-CN',
+        gender: 'female',
+        description: 'Bright younger Mandarin voice for lively lessons',
+      },
+      {
+        id: 'male-qn-qingse',
+        name: 'Qingse',
+        language: 'zh-CN',
+        gender: 'male',
+        description: 'Clear male Mandarin voice for structured explanations',
+      },
+      {
+        id: 'male-qn-jingying',
+        name: 'Jingying',
+        language: 'zh-CN',
+        gender: 'male',
+        description: 'Steady professional Mandarin voice for formal teaching',
+      },
+    ],
+    supportedFormats: ['mp3', 'wav', 'pcm'],
+    speedRange: { min: 0.5, max: 2.0, default: 1.0 },
+  },
+
   'azure-tts': {
     id: 'azure-tts',
     name: 'Azure TTS',
@@ -991,6 +1030,7 @@ export function getTTSProvider(providerId: TTSProviderId): TTSProviderConfig | u
  */
 export const DEFAULT_TTS_VOICES: Record<TTSProviderId, string> = {
   'openai-tts': 'alloy',
+  'minimax-tts': 'female-yujie',
   'azure-tts': 'zh-CN-XiaoxiaoNeural',
   'glm-tts': 'tongtong',
   'qwen-tts': 'Cherry',

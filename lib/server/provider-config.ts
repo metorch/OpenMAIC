@@ -53,6 +53,7 @@ const LLM_ENV_MAP: Record<string, string> = {
 
 const TTS_ENV_MAP: Record<string, string> = {
   TTS_OPENAI: 'openai-tts',
+  TTS_MINIMAX: 'minimax-tts',
   TTS_AZURE: 'azure-tts',
   TTS_GLM: 'glm-tts',
   TTS_QWEN: 'qwen-tts',
@@ -88,6 +89,7 @@ const VIDEO_ENV_MAP: Record<string, string> = {
 
 const WEB_SEARCH_ENV_MAP: Record<string, string> = {
   TAVILY: 'tavily',
+  WEB_SEARCH_OPENAI_RESPONSES: 'openai-responses',
 };
 
 // ---------------------------------------------------------------------------
@@ -423,20 +425,44 @@ export function resolveVideoBaseUrl(
 // ---------------------------------------------------------------------------
 
 /** Returns server-configured web search providers (no apiKeys exposed) */
-export function getServerWebSearchProviders(): Record<string, { baseUrl?: string }> {
+export function getServerWebSearchProviders(): Record<string, { baseUrl?: string; models?: string[] }> {
   const cfg = getConfig();
-  const result: Record<string, { baseUrl?: string }> = {};
+  const result: Record<string, { baseUrl?: string; models?: string[] }> = {};
   for (const [id, entry] of Object.entries(cfg.webSearch)) {
     result[id] = {};
     if (entry.baseUrl) result[id].baseUrl = entry.baseUrl;
+    if (entry.models && entry.models.length > 0) result[id].models = entry.models;
   }
   return result;
 }
 
-/** Resolve Tavily API key: client key > server key > TAVILY_API_KEY env > empty */
-export function resolveWebSearchApiKey(clientKey?: string): string {
+/** Resolve web-search API key: client key > server key > env > empty */
+export function resolveWebSearchApiKey(
+  providerId: string = 'tavily',
+  clientKey?: string,
+): string {
   if (clientKey) return clientKey;
-  const serverKey = getConfig().webSearch.tavily?.apiKey;
+  const serverKey = getConfig().webSearch[providerId]?.apiKey;
   if (serverKey) return serverKey;
-  return process.env.TAVILY_API_KEY || '';
+  if (providerId === 'tavily') return process.env.TAVILY_API_KEY || '';
+  if (providerId === 'openai-responses') {
+    return process.env.WEB_SEARCH_OPENAI_RESPONSES_API_KEY || '';
+  }
+  return '';
+}
+
+export function resolveWebSearchBaseUrl(
+  providerId: string = 'tavily',
+  clientBaseUrl?: string,
+): string | undefined {
+  if (clientBaseUrl) return clientBaseUrl;
+  return getConfig().webSearch[providerId]?.baseUrl;
+}
+
+export function resolveWebSearchModel(
+  providerId: string = 'tavily',
+  clientModel?: string,
+): string | undefined {
+  if (clientModel) return clientModel;
+  return getConfig().webSearch[providerId]?.models?.[0];
 }

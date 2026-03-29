@@ -19,9 +19,14 @@ import type {
   ImageGenerationOptions,
   ImageGenerationResult,
 } from '../types';
+import {
+  getGeminiAuthHeaders,
+  getGeminiGenerateContentUrl,
+  getGeminiModelsUrl,
+  normalizeGeminiBaseUrl,
+} from '@/lib/utils/gemini-relay';
 
 const DEFAULT_MODEL = 'gemini-2.5-flash-image';
-const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com';
 
 interface GeminiPart {
   text?: string;
@@ -44,6 +49,18 @@ interface GeminiResponse {
   };
 }
 
+function extractGeminiErrorMessage(text: string): string | undefined {
+  if (!text) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(text) as { error?: { message?: string } };
+    return parsed.error?.message || text;
+  } catch {
+    return text;
+  }
+}
+
 /**
  * Lightweight connectivity test — validates API key by fetching model info.
  * Uses GET /v1beta/models/{model} which does not trigger generation.
@@ -51,29 +68,21 @@ interface GeminiResponse {
 export async function testNanoBananaConnectivity(
   config: ImageGenerationConfig,
 ): Promise<{ success: boolean; message: string }> {
-  const baseUrl = config.baseUrl || DEFAULT_BASE_URL;
+  const baseUrl = normalizeGeminiBaseUrl(config.baseUrl);
   const model = config.model || DEFAULT_MODEL;
-  const url = `${baseUrl}/v1beta/models`;
+  const url = getGeminiModelsUrl(baseUrl);
 
-  // Try ?key= query param first (direct Google API), fall back to x-goog-api-key header (proxy)
-  let response: Response | null = null;
+  let response: Response;
   try {
-    response = await fetch(`${url}?key=${config.apiKey}`, { method: 'GET' });
-  } catch {
-    // Direct API unreachable, try header auth
-  }
-  if (!response || !response.ok) {
-    try {
-      response = await fetch(url, {
-        method: 'GET',
-        headers: { 'x-goog-api-key': config.apiKey },
-      });
-    } catch (_err) {
-      return {
-        success: false,
-        message: `Network error: unable to reach ${baseUrl}. Check your Base URL and network connection.`,
-      };
-    }
+    response = await fetch(url, {
+      method: 'GET',
+      headers: getGeminiAuthHeaders(config.apiKey, baseUrl),
+    });
+  } catch (_err) {
+    return {
+      success: false,
+      message: `Network error: unable to reach ${baseUrl}. Check your Base URL and network connection.`,
+    };
   }
 
   if (response.ok) {
@@ -82,10 +91,14 @@ export async function testNanoBananaConnectivity(
 
   // Parse error body for user-friendly message
   const text = await response.text().catch(() => '');
+  const detail = extractGeminiErrorMessage(text);
   if (response.status === 400 || response.status === 401 || response.status === 403) {
     return {
       success: false,
-      message: `Invalid API key or unauthorized (${response.status}). Check your API Key and Base URL match the same provider.`,
+      message:
+        detail != null && detail.length > 0
+          ? `Nano Banana auth/config failed (${response.status}): ${detail}`
+          : `Invalid API key or unauthorized (${response.status}). Check your API Key and Base URL match the same provider.`,
     };
   }
   return {
@@ -98,14 +111,14 @@ export async function generateWithNanoBanana(
   config: ImageGenerationConfig,
   options: ImageGenerationOptions,
 ): Promise<ImageGenerationResult> {
-  const baseUrl = config.baseUrl || DEFAULT_BASE_URL;
+  const baseUrl = normalizeGeminiBaseUrl(config.baseUrl);
   const model = config.model || DEFAULT_MODEL;
 
-  const response = await fetch(`${baseUrl}/v1beta/models/${model}:generateContent`, {
+  const response = await fetch(getGeminiGenerateContentUrl(baseUrl, model), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'x-goog-api-key': config.apiKey,
+      ...getGeminiAuthHeaders(config.apiKey, baseUrl),
     },
     body: JSON.stringify({
       contents: [

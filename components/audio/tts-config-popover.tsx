@@ -38,6 +38,7 @@ export function TtsConfigPopover() {
   const ttsProviderId = useSettingsStore((s) => s.ttsProviderId);
   const ttsVoice = useSettingsStore((s) => s.ttsVoice);
   const ttsSpeed = useSettingsStore((s) => s.ttsSpeed);
+  const ttsModel = useSettingsStore((s) => s.ttsModel);
   const ttsProvidersConfig = useSettingsStore((s) => s.ttsProvidersConfig);
   const setTTSVoice = useSettingsStore((s) => s.setTTSVoice);
 
@@ -66,6 +67,7 @@ export function TtsConfigPopover() {
         providerId: ttsProviderId,
         voice: ttsVoice,
         speed: ttsSpeed,
+        model: ttsModel,
         apiKey: providerConfig?.apiKey,
         baseUrl: providerConfig?.baseUrl,
       });
@@ -79,6 +81,7 @@ export function TtsConfigPopover() {
     startPreview,
     stopPreview,
     t,
+    ttsModel,
     ttsProviderId,
     ttsProvidersConfig,
     ttsSpeed,

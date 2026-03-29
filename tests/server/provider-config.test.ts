@@ -157,13 +157,19 @@ providers:
   describe('resolveWebSearchApiKey', () => {
     it('returns client key first', async () => {
       const { resolveWebSearchApiKey } = await import('@/lib/server/provider-config');
-      expect(resolveWebSearchApiKey('client-key')).toBe('client-key');
+      expect(resolveWebSearchApiKey('tavily', 'client-key')).toBe('client-key');
     });
 
     it('falls back to TAVILY_API_KEY env var', async () => {
       vi.stubEnv('TAVILY_API_KEY', 'tvly-bare-env');
       const { resolveWebSearchApiKey } = await import('@/lib/server/provider-config');
       expect(resolveWebSearchApiKey()).toBe('tvly-bare-env');
+    });
+
+    it('supports OpenAI-compatible web-search env config', async () => {
+      vi.stubEnv('WEB_SEARCH_OPENAI_RESPONSES_API_KEY', 'sk-web-search');
+      const { resolveWebSearchApiKey } = await import('@/lib/server/provider-config');
+      expect(resolveWebSearchApiKey('openai-responses')).toBe('sk-web-search');
     });
   });
 
@@ -200,6 +206,27 @@ pdf:
       const providers = getServerPDFProviders();
 
       expect(providers.mineru).toBeUndefined();
+    });
+  });
+
+  describe('getServerTTSProviders', () => {
+    it('includes minimax-tts metadata from YAML without exposing secrets', async () => {
+      yamlOverride = `
+tts:
+  minimax-tts:
+    apiKey: sk-secret
+    baseUrl: https://relay.example.com
+    models:
+      - speech-02-hd
+`;
+      const { getServerTTSProviders } = await import('@/lib/server/provider-config');
+      const providers = getServerTTSProviders();
+
+      expect(providers['minimax-tts']).toEqual({
+        baseUrl: 'https://relay.example.com',
+        models: ['speech-02-hd'],
+      });
+      expect((providers['minimax-tts'] as Record<string, unknown>).apiKey).toBeUndefined();
     });
   });
 });

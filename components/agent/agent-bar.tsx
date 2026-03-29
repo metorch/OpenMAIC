@@ -40,6 +40,7 @@ function AgentVoicePill({
 }) {
   const updateAgent = useAgentRegistry((s) => s.updateAgent);
   const ttsProvidersConfig = useSettingsStore((s) => s.ttsProvidersConfig);
+  const ttsModel = useSettingsStore((s) => s.ttsModel);
   const resolved = resolveAgentVoice(agent, agentIndex, availableProviders);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [previewingId, setPreviewingId] = useState<string | null>(null);
@@ -111,6 +112,7 @@ function AgentVoicePill({
             ttsProviderId: providerId,
             ttsVoice: voiceId,
             ttsSpeed: 1,
+            ttsModel: ttsModel || undefined,
             ttsApiKey: providerConfig?.apiKey,
             ttsBaseUrl: providerConfig?.serverBaseUrl || providerConfig?.baseUrl,
           }),
@@ -129,7 +131,7 @@ function AgentVoicePill({
         setPreviewingId(null);
       }
     },
-    [previewingId, stopPreview, ttsProvidersConfig],
+    [previewingId, stopPreview, ttsModel, ttsProvidersConfig],
   );
 
   // Cleanup on unmount
@@ -250,6 +252,7 @@ function TeacherVoicePill({
   disabled?: boolean;
 }) {
   const ttsProviderId = useSettingsStore((s) => s.ttsProviderId);
+  const ttsModel = useSettingsStore((s) => s.ttsModel);
   const ttsVoice = useSettingsStore((s) => s.ttsVoice);
   const setTTSProvider = useSettingsStore((s) => s.setTTSProvider);
   const setTTSVoice = useSettingsStore((s) => s.setTTSVoice);
@@ -323,6 +326,7 @@ function TeacherVoicePill({
             ttsProviderId: providerId,
             ttsVoice: voiceId,
             ttsSpeed: 1,
+            ttsModel: ttsModel || undefined,
             ttsApiKey: providerConfig?.apiKey,
             ttsBaseUrl: providerConfig?.serverBaseUrl || providerConfig?.baseUrl,
           }),
@@ -340,7 +344,7 @@ function TeacherVoicePill({
         setPreviewingId(null);
       }
     },
-    [previewingId, stopPreview, ttsProvidersConfig],
+    [previewingId, stopPreview, ttsModel, ttsProvidersConfig],
   );
 
   useEffect(() => () => stopPreview(), [stopPreview]);

@@ -17,8 +17,15 @@ import { formatTeacherPersonaForPrompt } from '@/lib/generation/prompt-formatter
 import { getDefaultAgents } from '@/lib/orchestration/registry/store';
 import { createLogger } from '@/lib/logger';
 import { parseModelString } from '@/lib/ai/providers';
-import { resolveApiKey, resolveWebSearchApiKey } from '@/lib/server/provider-config';
+import {
+  getServerWebSearchProviders,
+  resolveApiKey,
+  resolveWebSearchApiKey,
+  resolveWebSearchBaseUrl,
+  resolveWebSearchModel,
+} from '@/lib/server/provider-config';
 import { resolveModel } from '@/lib/server/resolve-model';
+import { searchWithOpenAIResponses } from '@/lib/web-search/openai-responses';
 import { searchWithTavily, formatSearchResultsAsContext } from '@/lib/web-search/tavily';
 import { persistClassroom } from '@/lib/server/classroom-storage';
 import {
@@ -237,11 +244,25 @@ export async function generateClassroom(
   // Web search (optional, graceful degradation)
   let researchContext: string | undefined;
   if (input.enableWebSearch) {
-    const tavilyKey = resolveWebSearchApiKey();
-    if (tavilyKey) {
+    const webSearchProviders = getServerWebSearchProviders();
+    const providerId = webSearchProviders['openai-responses']
+      ? 'openai-responses'
+      : webSearchProviders.tavily
+        ? 'tavily'
+        : null;
+    const webSearchKey = providerId ? resolveWebSearchApiKey(providerId) : '';
+    if (providerId && webSearchKey) {
       try {
-        log.info('Running web search for requirement context...');
-        const searchResult = await searchWithTavily({ query: requirement, apiKey: tavilyKey });
+        log.info(`Running web search for requirement context via ${providerId}...`);
+        const searchResult =
+          providerId === 'openai-responses'
+            ? await searchWithOpenAIResponses({
+                query: requirement,
+                apiKey: webSearchKey,
+                baseUrl: resolveWebSearchBaseUrl(providerId),
+                model: resolveWebSearchModel(providerId),
+              })
+            : await searchWithTavily({ query: requirement, apiKey: webSearchKey });
         researchContext = formatSearchResultsAsContext(searchResult);
         if (researchContext) {
           log.info(`Web search returned ${searchResult.sources.length} sources`);
@@ -250,7 +271,9 @@ export async function generateClassroom(
         log.warn('Web search failed, continuing without search context:', e);
       }
     } else {
-      log.warn('enableWebSearch is true but no Tavily API key configured, skipping web search');
+      log.warn(
+        'enableWebSearch is true but no supported web-search provider is configured, skipping web search',
+      );
     }
   }
 

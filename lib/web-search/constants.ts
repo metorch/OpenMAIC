@@ -14,6 +14,13 @@ export const WEB_SEARCH_PROVIDERS: Record<WebSearchProviderId, WebSearchProvider
     requiresApiKey: true,
     defaultBaseUrl: 'https://api.tavily.com',
   },
+  'openai-responses': {
+    id: 'openai-responses',
+    name: 'OpenAI Responses Search',
+    requiresApiKey: true,
+    defaultBaseUrl: 'https://api.openai.com/v1',
+    icon: '/logos/openai.svg',
+  },
 };
 
 /**
